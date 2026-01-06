@@ -308,6 +308,52 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 });
 
 /**
+ * Ensure that the notebook exists.
+ * Creates the notebook if it doesn't exist.
+ * Throws an error if notebook creation fails.
+ */
+async function ensureNotebook(): Promise<void> {
+  log("DEBUG", `Ensuring notebook "${notebookName}" exists`);
+
+  // Get list of existing notebooks
+  const listResult = await executeNb(["notebooks"]);
+
+  if (!listResult.success) {
+    const errorMsg = `Failed to list notebooks: ${listResult.error}\n${listResult.stderr}`;
+    log("ERROR", errorMsg);
+    throw new Error(errorMsg);
+  }
+
+  // Parse the output to check if our notebook exists
+  // nb notebooks output format: one notebook per line, current notebook is underlined
+  const notebooks = listResult.stdout
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+    // Remove ANSI color codes and underline sequences
+    .map((line) => line.replace(/\x1b\[[0-9;]*m/g, ""));
+
+  const notebookExists = notebooks.some((name) => name === notebookName);
+
+  if (notebookExists) {
+    log("INFO", `Notebook "${notebookName}" already exists`);
+    return;
+  }
+
+  // Notebook doesn't exist, create it
+  log("INFO", `Creating notebook "${notebookName}"`);
+  const createResult = await executeNb(["notebooks", "add", notebookName]);
+
+  if (!createResult.success) {
+    const errorMsg = `Failed to create notebook "${notebookName}": ${createResult.error}\n${createResult.stderr}`;
+    log("ERROR", errorMsg);
+    throw new Error(errorMsg);
+  }
+
+  log("INFO", `Notebook "${notebookName}" created successfully`);
+}
+
+/**
  * Ensure that the claude folder exists in the current notebook.
  * Creates the folder if it doesn't exist.
  * Throws an error if folder creation fails.
@@ -360,6 +406,9 @@ async function main() {
   }
 
   log("INFO", "nb command found");
+
+  // Ensure notebook exists (create if needed)
+  await ensureNotebook();
 
   // Create claude folder if it doesn't exist
   await ensureClaudeFolder();
